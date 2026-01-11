@@ -1,0 +1,177 @@
+# get-papers-engine
+
+Open source engine for fetching academic papers. Modular design - currently supports OpenAlex, more sources can be added.
+
+## Install
+
+```bash
+git clone https://github.com/jowwalker77/get-papers-engine.git
+cd get-papers-engine
+bun install
+```
+
+## Quick Example
+
+```typescript
+import { createPapersEngine } from "./src"
+import { Effect } from "effect"
+
+const engine = createPapersEngine({ dbPath: "./papers.db" })
+
+const program = Effect.gen(function* () {
+  yield* engine.migrate()
+  const result = yield* engine.fetch({
+    query: "neural networks",
+    fromYear: 2022,
+    maxPapers: 100,
+  })
+  console.log(`Fetched ${result.imported} papers`)
+})
+
+Effect.runPromise(program)
+```
+
+## API Reference
+
+### createPapersEngine(config)
+
+```typescript
+const engine = createPapersEngine({
+  dbPath: "./papers.db",        // SQLite path (optional, in-memory if omitted)
+  openalex: { email: "..." },   // Optional, better rate limits
+  review: { enabled: false },   // Optional human review workflow
+})
+```
+
+### engine.migrate()
+
+Creates database tables. Run once.
+
+### engine.fetch(options)
+
+Fetch papers and save to database.
+
+```typescript
+const result = yield* engine.fetch({
+  query: "search terms",
+  fromYear: 2020,
+  minCitations: 10,
+  maxPapers: 100,
+  hasAbstract: true,
+  language: "en",
+})
+// Returns: { imported, skipped, total, papers }
+```
+
+### engine.search(options)
+
+Search without saving. Same options as fetch.
+
+```typescript
+const result = yield* engine.search({ query: "...", perPage: 50 })
+// Returns: { papers, meta: { total, page, perPage, hasMore } }
+```
+
+### engine.list(options?)
+
+List papers from database.
+
+```typescript
+const papers = yield* engine.list({
+  limit: 50,
+  offset: 0,
+  orderBy: "cited_by_count",  // or "created_at", "published_year"
+  orderDir: "desc",
+  status: "active",
+})
+```
+
+### engine.get(id)
+
+Get single paper by ID.
+
+### engine.count(options?)
+
+Count papers. Optional status filter.
+
+### engine.delete(id)
+
+Delete paper by ID.
+
+### Review Workflow (when enabled)
+
+```typescript
+yield* engine.approve("paper-id")
+yield* engine.reject("paper-id", "reason")
+const pending = yield* engine.listPendingReviews()
+```
+
+## Paper Object
+
+```typescript
+{
+  id: string
+  openalexId: string
+  doi: string | null
+  title: string
+  authors: string[]
+  abstract: string
+  publishedDate: string | null
+  publishedYear: number | null
+  url: string
+  oaPdfUrl: string | null
+  citedByCount: number
+  isOpenAccess: boolean
+  type: string
+  tags: string[]
+  status: "pending_review" | "approved" | "rejected" | "active"
+  createdAt: string
+  updatedAt: string
+}
+```
+
+## Search Options
+
+```typescript
+{
+  query: string           // Required
+  filter?: string         // Raw OpenAlex filter
+  perPage?: number        // Max 100
+  page?: number
+  sort?: "cited_by_count:desc" | "publication_date:desc" | "relevance"
+  fromYear?: number
+  minCitations?: number
+  hasAbstract?: boolean
+  language?: string       // ISO 639-1
+}
+```
+
+## Error Types
+
+- `OpenAlexError` - API failed
+- `StorageError` - Database failed
+- `ReviewError` - Review operation failed
+- `PaperNotFoundError` - ID not found
+
+## Database
+
+SQLite. Table: `papers`
+
+```sql
+SELECT title, cited_by_count FROM papers ORDER BY cited_by_count DESC LIMIT 10;
+```
+
+Export:
+```bash
+sqlite3 papers.db -header -csv "SELECT * FROM papers" > export.csv
+```
+
+## Adding Sources
+
+Sources are modular adapters in `src/openalex/`. To add a new source:
+
+1. Create adapter following OpenAlex pattern
+2. Implement search and transform functions
+3. PR to repo
+
+Request sources: github.com/jowwalker77/get-papers-engine/issues
