@@ -106,6 +106,25 @@ yield* engine.reject("paper-id", "reason")
 const pending = yield* engine.listPendingReviews()
 ```
 
+### Semantic Search (embeddings)
+
+Generate embeddings and find similar papers using local AI model (all-MiniLM-L6-v2).
+
+```typescript
+yield* engine.embed("paper-id")
+
+const result = yield* engine.embedAll(100)
+
+const similar = yield* engine.similar("machine learning for climate", {
+  limit: 10,
+  minScore: 0.5,
+})
+
+const related = yield* engine.similarTo("paper-id", { limit: 5 })
+```
+
+First call downloads model (~23MB) to `~/.get-papers/models/`.
+
 ## Paper Object
 
 ```typescript
@@ -116,6 +135,7 @@ const pending = yield* engine.listPendingReviews()
   title: string
   authors: string[]
   abstract: string
+  abstractEmbedding: Float32Array | null
   publishedDate: string | null
   publishedYear: number | null
   url: string
@@ -152,6 +172,7 @@ const pending = yield* engine.listPendingReviews()
 - `StorageError` - Database failed
 - `ReviewError` - Review operation failed
 - `PaperNotFoundError` - ID not found
+- `EmbeddingError` - Embedding generation failed
 
 ## Database
 

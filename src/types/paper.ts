@@ -7,6 +7,7 @@ export interface Paper {
   title: string
   authors: string[]
   abstract: string
+  abstractEmbedding: Float32Array | null
   publishedDate: string | null
   publishedYear: number | null
   url: string

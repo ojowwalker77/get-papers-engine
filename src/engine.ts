@@ -19,8 +19,11 @@ import {
   deletePaper,
   updatePaperStatus,
   paperExists,
+  updatePaperEmbedding,
+  getPapersWithoutEmbeddings,
+  searchSimilarPapers,
 } from "./storage"
-import type { ListOptions, CountOptions } from "./storage/repository"
+import type { ListOptions, CountOptions, SimilarPaperResult } from "./storage/repository"
 import { searchWorks, fetchAllPapers } from "./openalex"
 import type { OpenAlexConfig } from "./openalex"
 import {
@@ -29,6 +32,18 @@ import {
   listPendingReviewIds,
 } from "./review"
 import type { ReviewConfig } from "./review"
+import { getEmbedding, EmbeddingError } from "./embeddings"
+
+export interface SemanticSearchOptions {
+  limit?: number
+  minScore?: number
+  status?: PaperStatus
+}
+
+export interface EmbedResult {
+  embedded: number
+  failed: number
+}
 
 export interface PapersEngine {
   search: (options: SearchOptions) => Effect.Effect<SearchResult, OpenAlexError>
@@ -46,6 +61,16 @@ export interface PapersEngine {
     reason: string
   ) => Effect.Effect<void, ReviewError | PaperNotFoundError | StorageError>
   listPendingReviews: () => Effect.Effect<string[], ReviewError>
+  embed: (id: string) => Effect.Effect<void, StorageError | EmbeddingError | PaperNotFoundError>
+  embedAll: (batchSize?: number) => Effect.Effect<EmbedResult, StorageError | EmbeddingError>
+  similar: (
+    query: string,
+    options?: SemanticSearchOptions
+  ) => Effect.Effect<SimilarPaperResult[], StorageError | EmbeddingError>
+  similarTo: (
+    paperId: string,
+    options?: SemanticSearchOptions
+  ) => Effect.Effect<SimilarPaperResult[], StorageError | EmbeddingError | PaperNotFoundError>
 }
 
 export function createPapersEngine(config: PapersEngineConfig = {}): PapersEngine {
@@ -168,6 +193,67 @@ export function createPapersEngine(config: PapersEngineConfig = {}): PapersEngin
       }).pipe(Effect.provide(storageLayer)),
 
     listPendingReviews: () => listPendingReviewIds(reviewConfig),
+
+    embed: (id) =>
+      Effect.gen(function* () {
+        const paper = yield* getPaper(id)
+        if (!paper) {
+          return yield* Effect.fail(new PaperNotFoundError({ id }))
+        }
+
+        const text = paper.abstract || paper.title
+        const embedding = yield* getEmbedding(text)
+        yield* updatePaperEmbedding(id, embedding)
+      }).pipe(Effect.provide(storageLayer)),
+
+    embedAll: (batchSize = 100) =>
+      Effect.gen(function* () {
+        let embedded = 0
+        let failed = 0
+
+        let papers = yield* getPapersWithoutEmbeddings(batchSize)
+
+        while (papers.length > 0) {
+          for (const paper of papers) {
+            const text = paper.abstract || paper.title
+            const result = yield* Effect.either(getEmbedding(text))
+
+            if (result._tag === "Right") {
+              yield* updatePaperEmbedding(paper.id, result.right)
+              embedded++
+            } else {
+              failed++
+            }
+          }
+
+          papers = yield* getPapersWithoutEmbeddings(batchSize)
+        }
+
+        return { embedded, failed }
+      }).pipe(Effect.provide(storageLayer)),
+
+    similar: (query, options = {}) =>
+      Effect.gen(function* () {
+        const queryEmbedding = yield* getEmbedding(query)
+        return yield* searchSimilarPapers(queryEmbedding, options)
+      }).pipe(Effect.provide(storageLayer)),
+
+    similarTo: (paperId, options = {}) =>
+      Effect.gen(function* () {
+        const paper = yield* getPaper(paperId)
+        if (!paper) {
+          return yield* Effect.fail(new PaperNotFoundError({ id: paperId }))
+        }
+
+        if (!paper.abstractEmbedding) {
+          const text = paper.abstract || paper.title
+          const embedding = yield* getEmbedding(text)
+          yield* updatePaperEmbedding(paperId, embedding)
+          return yield* searchSimilarPapers(embedding, options)
+        }
+
+        return yield* searchSimilarPapers(paper.abstractEmbedding, options)
+      }).pipe(Effect.provide(storageLayer)),
   }
 
   return engine
