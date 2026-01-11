@@ -97,10 +97,23 @@ Each paper includes:
 - Open access PDF link (when available)
 - Paper type (article, review, etc.)
 
+## Semantic Search
+
+Find related papers using AI embeddings. Works locally, no API keys needed.
+
+```typescript
+yield* engine.embedAll()
+
+const similar = yield* engine.similar("your research question")
+```
+
+The model downloads once (~23MB) on first use.
+
 ## Docs
 
 - [Getting Started](./docs/getting-started.md)
 - [Search Options](./docs/search-options.md)
+- [Semantic Search](./docs/semantic-search.md)
 - [Working with Data](./docs/working-with-data.md)
 - [Review Workflow](./docs/review-workflow.md)
 

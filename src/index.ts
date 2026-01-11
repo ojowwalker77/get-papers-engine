@@ -1,5 +1,5 @@
 export { createPapersEngine } from "./engine"
-export type { PapersEngine } from "./engine"
+export type { PapersEngine, SemanticSearchOptions, EmbedResult } from "./engine"
 export type { PapersEngineConfig } from "./config"
 
 export type {
@@ -24,7 +24,7 @@ export {
   makeStorageLayer,
   makeStorageClient,
 } from "./storage"
-export type { StorageClient } from "./storage"
+export type { StorageClient, SimilarPaperResult } from "./storage"
 
 export {
   searchWorks,
@@ -33,3 +33,13 @@ export {
   workToPaperInput,
 } from "./openalex"
 export type { OpenAlexWork, OpenAlexConfig } from "./openalex"
+
+export {
+  getEmbedding,
+  getEmbeddings,
+  cosineSimilarity,
+  embeddingToBuffer,
+  bufferToEmbedding,
+  EmbeddingError,
+  EMBEDDING_DIM,
+} from "./embeddings"

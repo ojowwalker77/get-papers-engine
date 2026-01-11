@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { DbClient } from "./client"
 import type { Paper, PaperInput, PaperStatus } from "../types/paper"
+import { cosineSimilarity, bufferToEmbedding, embeddingToBuffer } from "../embeddings"
 
 interface PaperRow {
   id: string
@@ -9,6 +10,7 @@ interface PaperRow {
   title: string
   authors: string
   abstract: string
+  abstract_embedding: Buffer | null
   published_date: string | null
   published_year: number | null
   url: string
@@ -30,6 +32,7 @@ const rowToPaper = (row: PaperRow): Paper => ({
   title: row.title,
   authors: JSON.parse(row.authors) as string[],
   abstract: row.abstract,
+  abstractEmbedding: row.abstract_embedding ? bufferToEmbedding(row.abstract_embedding) : null,
   publishedDate: row.published_date,
   publishedYear: row.published_year,
   url: row.url,
@@ -201,4 +204,69 @@ export const paperExists = (openalexId: string, doi?: string | null) =>
     }
 
     return false
+  })
+
+export const updatePaperEmbedding = (id: string, embedding: Float32Array) =>
+  Effect.gen(function* () {
+    const db = yield* DbClient
+    const now = new Date().toISOString()
+    const buffer = embeddingToBuffer(embedding)
+
+    yield* db.run(
+      `UPDATE papers SET abstract_embedding = ?, updated_at = ? WHERE id = ?`,
+      [buffer, now, id]
+    )
+  })
+
+export const getPapersWithEmbeddings = () =>
+  Effect.gen(function* () {
+    const db = yield* DbClient
+    const rows = yield* db.query<PaperRow>(
+      "SELECT * FROM papers WHERE abstract_embedding IS NOT NULL"
+    )
+    return rows.map(rowToPaper)
+  })
+
+export const getPapersWithoutEmbeddings = (limit: number = 100) =>
+  Effect.gen(function* () {
+    const db = yield* DbClient
+    const rows = yield* db.query<PaperRow>(
+      "SELECT * FROM papers WHERE abstract_embedding IS NULL LIMIT ?",
+      [limit]
+    )
+    return rows.map(rowToPaper)
+  })
+
+export interface SimilarPaperResult {
+  paper: Paper
+  similarity: number
+}
+
+export const searchSimilarPapers = (
+  queryEmbedding: Float32Array,
+  options: { limit?: number; minScore?: number; status?: PaperStatus } = {}
+) =>
+  Effect.gen(function* () {
+    const { limit = 10, minScore = 0.3, status } = options
+    const db = yield* DbClient
+
+    const where = status
+      ? "WHERE abstract_embedding IS NOT NULL AND status = ?"
+      : "WHERE abstract_embedding IS NOT NULL"
+    const params = status ? [status] : []
+
+    const rows = yield* db.query<PaperRow>(`SELECT * FROM papers ${where}`, params)
+
+    const scored: SimilarPaperResult[] = []
+    for (const row of rows) {
+      if (!row.abstract_embedding) continue
+      const embedding = bufferToEmbedding(row.abstract_embedding)
+      const similarity = cosineSimilarity(queryEmbedding, embedding)
+      if (similarity >= minScore) {
+        scored.push({ paper: rowToPaper(row), similarity })
+      }
+    }
+
+    scored.sort((a, b) => b.similarity - a.similarity)
+    return scored.slice(0, limit)
   })

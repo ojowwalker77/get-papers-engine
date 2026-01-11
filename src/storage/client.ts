@@ -109,4 +109,17 @@ export const runMigrations = Effect.gen(function* () {
     try: () => client.db.exec(schema),
     catch: (e) => new StorageError({ operation: "exec schema", cause: e }),
   })
+
+  const columns = yield* Effect.try({
+    try: () => client.db.query("PRAGMA table_info(papers)").all() as Array<{ name: string }>,
+    catch: (e) => new StorageError({ operation: "pragma table_info", cause: e }),
+  })
+
+  const hasEmbedding = columns.some((col) => col.name === "abstract_embedding")
+  if (!hasEmbedding) {
+    yield* Effect.try({
+      try: () => client.db.run("ALTER TABLE papers ADD COLUMN abstract_embedding BLOB"),
+      catch: (e) => new StorageError({ operation: "add embedding column", cause: e }),
+    })
+  }
 })

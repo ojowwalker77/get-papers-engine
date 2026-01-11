@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS papers (
   title TEXT NOT NULL,
   authors JSON NOT NULL DEFAULT '[]',
   abstract TEXT NOT NULL,
+  abstract_embedding BLOB,
   published_date TEXT,
   published_year INTEGER,
   url TEXT NOT NULL,
